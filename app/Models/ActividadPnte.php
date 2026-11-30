@@ -142,4 +142,9 @@ class ActividadPnte extends Model
     {
         return $this->hasOne(SedDescripcion::class, 'slug_actividad_pnte', 'slug');
     }
+
+    public function whatsapp()
+    {
+        return $this->hasOne(ActividadPnteWhatsapp::class, 'slug_actividad_pnte', 'slug');
+    }
 }

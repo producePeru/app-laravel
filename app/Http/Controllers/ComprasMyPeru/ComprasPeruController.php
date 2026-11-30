@@ -877,6 +877,7 @@ class ComprasPeruController extends Controller
         $actividad = ActividadPnte::with([
             'modalidad:id,name',
             'representante:id,name,lastname,middlename',
+            'whatsapp:id,url,slug_actividad_pnte',
         ])
             ->where('slug', $slug)
             ->first();
@@ -917,6 +918,7 @@ class ComprasPeruController extends Controller
                 : null,
             'formulario_disponible' => $formularioDisponible,
             'switch_institucion' => (int) $actividad->switch_institucion,
+            'url' => $actividad->whatsapp?->url,
         ];
 
         if (! $formularioDisponible) {

@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\ComprasMyPeru\ComprasPeruController;
 use App\Http\Controllers\ComprasMyPeru\ReactivaSectorTextilController;
+use App\Http\Controllers\Pnte\ActividadesPublicUgsecoController;
+use App\Http\Controllers\Pnte\ActividadesUgsecoController;
 use App\Http\Controllers\Pnte\ActividadPnteController;
 use App\Http\Controllers\Pnte\ActividadPublicPnteController;
 use App\Http\Controllers\Pnte\PnteTestController;
@@ -101,6 +103,16 @@ Route::controller(ReactivaSectorTextilController::class)->group(function () {
 
 });
 
+Route::controller(ActividadesUgsecoController::class)->group(function () {
+
+    Route::POST('ugseco-store', 'storeUgseco');
+
+    Route::GET('ugseco-index', 'indexUgseco');
+
+    Route::PUT('ugseco-update/{slug}', 'updateUgseco');
+
+});
+
 // event-pnte 🔒
 
 Route::controller(ActividadPublicPnteController::class)->group(function () {
@@ -120,8 +132,6 @@ Route::controller(ActividadPublicPnteController::class)->group(function () {
     Route::POST('registro-cooperativas', 'storeEmpresarioCooperativa');
 
     Route::GET('cursos-cooperativas-ugseco', 'cursosCooperativasUgseco');
-
-    Route::GET('detalle-curso-cooperativas-ugseco/{slug}', 'detalleCursosCooperativasUgseco');
 
     Route::GET('asistencia-info/{slug}', 'asistenciaInfoCooperativa');
 
@@ -185,6 +195,10 @@ Route::controller(ComprasPeruController::class)->group(function () {
 Route::controller(ReactivaSectorTextilController::class)->group(function () {
     Route::GET('calendar-reactiva-sectores-public', 'eventsCalendarReactivaSectoresPublic');
 
+});
+
+Route::controller(ActividadesPublicUgsecoController::class)->group(function () {
+    Route::GET('detalle-curso-cooperativas-ugseco/{slug}', 'detalleCursosCooperativasUgseco');
 });
 
 // event-pnte-public 🌍
