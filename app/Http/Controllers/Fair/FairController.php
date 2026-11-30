@@ -215,6 +215,7 @@ class FairController extends Controller
 
     public function sedDetailsEvent(Request $request, $slug)
     {
+
         try {
 
             $today = Carbon::now();
@@ -263,17 +264,6 @@ class FairController extends Controller
                 ]);
             }
 
-            /**
-             * CONTROL DE INSCRIPCIONES (columna `prendido` de actividades_pnte)
-             *  - prendido = 0 (o null) -> cerrado: si la fecha fin ya pasó
-             *    responde 404 Finalizado, si no 403 Cerradas (cierre anticipado).
-             *  - prendido = 1 + fecha vigente -> abierto.
-             *  - prendido = 1 + fecha vencida -> abierto SOLO si el registro
-             *    fue guardado después del vencimiento (reapertura manual:
-             *    toggle OFF->ON o cualquier guardado posterior); si no,
-             *    404 Finalizado (cierre automático por fecha).
-             *  - mode=ugger omite el vencimiento (vista previa admin).
-             */
             $prendido = $actividad->prendido;
 
             // Fechas puede venir como array o JSON
@@ -389,7 +379,7 @@ class FairController extends Controller
 
                     'cancelado' => false,
 
-                    'especial' => $actividad->descripcion,
+                    // 'especial' => $actividad->descripcion,
 
                     'activo' => (int) $actividad->activo,
                     'prendido' => (int) $prendido,
