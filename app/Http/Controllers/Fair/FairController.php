@@ -379,7 +379,7 @@ class FairController extends Controller
 
                     'cancelado' => false,
 
-                    // 'especial' => $actividad->descripcion,
+                    // 'especial' => $actividad->CLS,
 
                     'activo' => (int) $actividad->activo,
                     'prendido' => (int) $prendido,
