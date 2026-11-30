@@ -98,13 +98,14 @@ Route::controller(PnteTestController::class)->group(function () {
     Route::PUT('switch-test-salida/{slug}', 'switchTestOnOff');
 });
 
+// REACTIVA SECTORES
 Route::controller(ReactivaSectorTextilController::class)->group(function () {
     Route::GET('calendar-reactiva-sectores', 'eventsCalendarReactivaSectores');
-
+    Route::POST('reactiva-store', 'storeReactiva');
 });
 
+// COMPRAS MYPERU
 Route::controller(ActividadesUgoComprasMyPeruController::class)->group(function () {
-
     Route::POST('compras-myperu-store', 'storeUgoCompras');
 });
 

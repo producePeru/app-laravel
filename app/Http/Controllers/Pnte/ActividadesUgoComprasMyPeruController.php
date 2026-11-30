@@ -14,7 +14,6 @@ class ActividadesUgoComprasMyPeruController extends Controller
 {
     public function storeUgoCompras(Request $request)
     {
-        return 'hiiiii';
         $validated = $request->validate([
             'unidad' => 'required|integer|in:1,2,3,4,5',
 
