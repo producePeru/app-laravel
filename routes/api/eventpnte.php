@@ -3,6 +3,7 @@
 use App\Http\Controllers\ComprasMyPeru\ComprasPeruController;
 use App\Http\Controllers\ComprasMyPeru\ReactivaSectorTextilController;
 use App\Http\Controllers\Pnte\ActividadesPublicUgsecoController;
+use App\Http\Controllers\Pnte\ActividadesUgoComprasMyPeruController;
 use App\Http\Controllers\Pnte\ActividadesUgsecoController;
 use App\Http\Controllers\Pnte\ActividadPnteController;
 use App\Http\Controllers\Pnte\ActividadPublicPnteController;
@@ -75,7 +76,6 @@ Route::controller(ActividadPnteController::class)->group(function () {
     Route::GET('calendar-compras-my-peru', 'eventsCalendarComprasMyperu');
 
     // compras myperu
-    Route::POST('store-compras-myperu', 'comprasMyPeruStore');
 
     Route::PUT('update-compras-myperu/{id}', 'comprasMyPeruUpdate');
 
@@ -101,6 +101,11 @@ Route::controller(PnteTestController::class)->group(function () {
 Route::controller(ReactivaSectorTextilController::class)->group(function () {
     Route::GET('calendar-reactiva-sectores', 'eventsCalendarReactivaSectores');
 
+});
+
+Route::controller(ActividadesUgoComprasMyPeruController::class)->group(function () {
+
+    Route::POST('compras-myperu-store', 'storeUgoCompras');
 });
 
 Route::controller(ActividadesUgsecoController::class)->group(function () {

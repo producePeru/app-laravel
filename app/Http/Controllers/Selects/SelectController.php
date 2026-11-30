@@ -150,6 +150,7 @@ class SelectController extends Controller
     public function getDistricts($id)
     {
         $districts = District::where('province_id', $id)
+            ->where('id', '!=', 1844)
             ->where(function ($q) {
                 $q->whereNull('status')
                     ->orWhere('status', '!=', 0);

@@ -22,7 +22,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Throwable;
 
 class ActividadPnteController extends Controller
@@ -212,7 +211,7 @@ class ActividadPnteController extends Controller
             'trainer_id' => 'nullable|exists:pp_capacitadores,id',
 
             'activo' => 'nullable',
-            'especial' => ['nullable', Rule::in([0, 1, true, false, 'FEN SI', 'FEN DS'])],
+            'especial' => 'nullable',
 
             'switch_institucion' => 'nullable',
         ]);
@@ -956,7 +955,6 @@ class ActividadPnteController extends Controller
                     'coop_rol' => $e?->coop_rol,
 
                     'coop_nombre_institucion' => $e?->coop_nombre_institucion,
-                    'coop_rol_institucion' => $e?->coop_rol_institucion,
 
                     'nombre_mercado' => $e?->nombre_mercado,
 
