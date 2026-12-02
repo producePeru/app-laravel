@@ -223,4 +223,12 @@ Route::controller(ReactivaSectorTextilController::class)->group(function () {
 
 });
 
+Route::controller(ComprasMyPeruController::class)->group(function () {
+
+    Route::POST('compras-esta-inscrito-en-este-evento', 'estaInscritoEventoReactiva');    // ... Buscamos el DNI para el test de salida
+
+    Route::POST('compras-respuestas-prueba-salida', 'respuestasReactivaPruebaSalida');
+
+});
+
 // event-pnte-public 🌍

@@ -925,6 +925,50 @@ class ReactivaSectorTextilController extends Controller
                 ], 409);
             }
 
+            $pntTest = PntTest::where('slug', $validated['slug'])->first(['test_entrada']);
+            $detalleTestSalida = [];
+
+            foreach ($validated['test_salida'] ?? [] as $preguntaKey => $respuestaId) {
+                $numero = (int) str_replace('pregunta_', '', $preguntaKey);
+                $preguntaBD = $pntTest?->test_entrada[$numero - 1] ?? null;
+
+                if (! $preguntaBD) {
+                    continue;
+                }
+
+                $respuestaTexto = null;
+                $respuestaCorrectaTexto = null;
+
+                foreach ($preguntaBD['opciones'] as $opcion) {
+                    if ($opcion['id'] == $respuestaId) {
+                        $respuestaTexto = $opcion['texto'];
+                    }
+
+                    if ($opcion['id'] == $preguntaBD['correctaId']) {
+                        $respuestaCorrectaTexto = $opcion['texto'];
+                    }
+                }
+
+                $detalleTestSalida[] = [
+                    'numero' => $numero,
+                    'pregunta' => $preguntaBD['texto'],
+                    'respuesta' => $respuestaTexto,
+                    'respuesta_id' => $respuestaId,
+                    'respuesta_correcta' => $respuestaCorrectaTexto,
+                    'respuesta_correcta_id' => $preguntaBD['correctaId'],
+                    'correcta' => $preguntaBD['correctaId'] == $respuestaId,
+                ];
+            }
+
+            $totalSalida = count($detalleTestSalida);
+            $correctasSalida = count(array_filter(
+                $detalleTestSalida,
+                fn ($respuesta) => $respuesta['correcta']
+            ));
+            $notaSalida = $totalSalida > 0
+                ? round(($correctasSalida / $totalSalida) * 20, 2)
+                : null;
+
             $registro->update([
                 'test_salida' => $validated['test_salida'] ?? null,
                 'ratings' => $validated['ratings'] ?? null,
@@ -936,6 +980,11 @@ class ReactivaSectorTextilController extends Controller
             return response()->json([
                 'status' => 200,
                 'message' => 'Test de salida registrado correctamente.',
+                'nota_salida' => $notaSalida,
+                'total_preguntas' => $totalSalida,
+                'correctas' => $correctasSalida,
+                'incorrectas' => $totalSalida - $correctasSalida,
+                'detalle_test_salida' => $detalleTestSalida,
                 'test_entrada_realizado' => $realizoTestEntrada,
                 'mensaje_test_entrada' => $realizoTestEntrada ? 'si_realizo' : 'no_realizo',
             ]);

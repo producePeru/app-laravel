@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -652,4 +653,217 @@ class ComprasMyPeruController extends Controller
 
     // PUBLICO REACT *
 
+    public function estaInscritoEventoReactiva(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'slug' => 'required|string',
+            'tipo_documento_id' => 'required|integer',
+            'numero_dni' => 'required|string|max:12',
+            'fecha_seleccionada' => 'required|date_format:Y-m-d',
+        ]);
+
+        try {
+            $actividad = ActividadPnte::where('slug', $validated['slug'])
+                ->first(['id', 'slug', 'tema', 'fechas', 'horario']);
+
+            if (! $actividad) {
+                return response()->json([
+                    'status' => 404,
+                    'reason' => 'event_not_found',
+                    'message' => 'No se encontró la capacitación.',
+                ], 404);
+            }
+
+            $fechas = $actividad->fechas;
+            if (is_string($fechas)) {
+                $fechas = json_decode($fechas, true);
+            }
+            $fechas = is_array($fechas) ? array_values($fechas) : [];
+
+            $hoy = Carbon::today()->toDateString();
+
+            if (! in_array($hoy, $fechas, true)) {
+                return response()->json([
+                    'status' => 422,
+                    'reason' => 'fecha_no_disponible',
+                    'message' => 'La prueba de salida solo está disponible en las fechas programadas del evento.',
+                    'data' => [
+                        'fecha_hoy' => $hoy,
+                        'fechas' => $fechas,
+                    ],
+                ], 422);
+            }
+
+            $inscripcion = EmpresarioActividad::with([
+                'empresario:id,tipo_documento_id,numero_dni,nombres,apellido_paterno,apellido_materno',
+            ])
+                ->where('slug', $validated['slug'])
+                ->where('numero_dni', $validated['numero_dni'])
+                ->whereDate('fecha_seleccionada', $validated['fecha_seleccionada'])
+                ->whereHas('empresario', function ($query) use ($validated) {
+                    $query->where('tipo_documento_id', $validated['tipo_documento_id']);
+                })
+                ->first(['id', 'slug', 'empresario_id', 'numero_dni', 'test_salida']);
+
+            if (! $inscripcion) {
+                return response()->json([
+                    'status' => 404,
+                    'reason' => 'not_registered',
+                    'message' => 'No encontramos tu inscripción a esta capacitación para la fecha seleccionada.',
+                ], 404);
+            }
+
+            if (! empty($inscripcion->test_salida)) {
+                return response()->json([
+                    'status' => 409,
+                    'reason' => 'test_ya_realizado',
+                    'message' => 'Ya has realizado tu prueba de salida para la fecha seleccionada.',
+                ], 409);
+            }
+
+            return response()->json([
+                'status' => 200,
+                'message' => 'Inscripción confirmada.',
+                'data' => [
+                    'slug' => $actividad->slug,
+                    'tema' => $actividad->tema,
+                    'fechas' => $fechas,
+                    'horario' => $actividad->horario,
+                    'participante' => [
+                        'nombres' => $inscripcion->empresario?->nombres,
+                        'apellido_paterno' => $inscripcion->empresario?->apellido_paterno,
+                        'apellido_materno' => $inscripcion->empresario?->apellido_materno,
+                    ],
+                ],
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => 500,
+                'message' => 'Error al validar la inscripción.',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function respuestasReactivaPruebaSalida(Request $request)
+    {
+        $validated = $request->validate([
+            'slug' => 'required|string',
+            'numero_dni' => 'required|string|max:12',
+            'fecha_seleccionada' => 'required|date_format:Y-m-d',
+
+            'test_salida' => 'nullable|array',
+            'ratings' => 'nullable|array',
+        ]);
+
+        try {
+            $actividad = ActividadPnte::where('slug', $validated['slug'])->first();
+
+            if (! $actividad) {
+                return response()->json([
+                    'status' => 404,
+                    'message' => 'No se encontró la capacitación.',
+                ], 404);
+            }
+
+            if ((int) $actividad->switch_test !== 1) {
+                return response()->json([
+                    'status' => 403,
+                    'reason' => 'test_desactivado',
+                    'message' => 'El registro de la prueba de salida está desactivado. Espera a que el asesor lo habilite.',
+                ], 403);
+            }
+
+            $registro = EmpresarioActividad::where('slug', $validated['slug'])
+                ->whereDate('fecha_seleccionada', $validated['fecha_seleccionada'])
+                ->where('numero_dni', $validated['numero_dni'])
+                ->first();
+
+            if (! $registro) {
+                return response()->json([
+                    'status' => 404,
+                    'message' => 'No se encontró el registro del participante para la fecha seleccionada.',
+                ], 404);
+            }
+
+            if (! empty($registro->test_salida)) {
+                return response()->json([
+                    'status' => 409,
+                    'message' => 'El test de salida ya fue registrado anteriormente.',
+                ], 409);
+            }
+
+            $pntTest = PntTest::where('slug', $validated['slug'])->first(['test_entrada']);
+            $detalleTestSalida = [];
+
+            foreach ($validated['test_salida'] ?? [] as $preguntaKey => $respuestaId) {
+                $numero = (int) str_replace('pregunta_', '', $preguntaKey);
+                $preguntaBD = $pntTest?->test_entrada[$numero - 1] ?? null;
+
+                if (! $preguntaBD) {
+                    continue;
+                }
+
+                $respuestaTexto = null;
+                $respuestaCorrectaTexto = null;
+
+                foreach ($preguntaBD['opciones'] as $opcion) {
+                    if ($opcion['id'] == $respuestaId) {
+                        $respuestaTexto = $opcion['texto'];
+                    }
+
+                    if ($opcion['id'] == $preguntaBD['correctaId']) {
+                        $respuestaCorrectaTexto = $opcion['texto'];
+                    }
+                }
+
+                $detalleTestSalida[] = [
+                    'numero' => $numero,
+                    'pregunta' => $preguntaBD['texto'],
+                    'respuesta' => $respuestaTexto,
+                    'respuesta_id' => $respuestaId,
+                    'respuesta_correcta' => $respuestaCorrectaTexto,
+                    'respuesta_correcta_id' => $preguntaBD['correctaId'],
+                    'correcta' => $preguntaBD['correctaId'] == $respuestaId,
+                ];
+            }
+
+            $totalSalida = count($detalleTestSalida);
+            $correctasSalida = count(array_filter(
+                $detalleTestSalida,
+                fn ($respuesta) => $respuesta['correcta']
+            ));
+            $notaSalida = $totalSalida > 0
+                ? round(($correctasSalida / $totalSalida) * 20, 2)
+                : null;
+
+            $registro->update([
+                'test_salida' => $validated['test_salida'] ?? null,
+                'ratings' => $validated['ratings'] ?? null,
+                'fecha_ts' => now(),
+            ]);
+
+            $realizoTestEntrada = ! empty($registro->test_entrada);
+
+            return response()->json([
+                'status' => 200,
+                'message' => 'Test de salida registrado correctamente.',
+                'nota_salida' => $notaSalida,
+                'total_preguntas' => $totalSalida,
+                'correctas' => $correctasSalida,
+                'incorrectas' => $totalSalida - $correctasSalida,
+                'detalle_test_salida' => $detalleTestSalida,
+                'test_entrada_realizado' => $realizoTestEntrada,
+                'mensaje_test_entrada' => $realizoTestEntrada ? 'si_realizo' : 'no_realizo',
+            ]);
+        } catch (Throwable $e) {
+            Log::error('ComprasMyPeruController::respuestasReactivaPruebaSalida: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 500,
+                'message' => 'Ocurrió un error inesperado.',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
 }
