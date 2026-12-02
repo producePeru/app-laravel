@@ -1,9 +1,9 @@
 <?php
 
+use App\Http\Controllers\ComprasMyPeru\ComprasMyPeruController;
 use App\Http\Controllers\ComprasMyPeru\ComprasPeruController;
 use App\Http\Controllers\ComprasMyPeru\ReactivaSectorTextilController;
 use App\Http\Controllers\Pnte\ActividadesPublicUgsecoController;
-use App\Http\Controllers\Pnte\ActividadesUgoComprasMyPeruController;
 use App\Http\Controllers\Pnte\ActividadesUgsecoController;
 use App\Http\Controllers\Pnte\ActividadPnteController;
 use App\Http\Controllers\Pnte\ActividadPublicPnteController;
@@ -73,8 +73,6 @@ Route::controller(ActividadPnteController::class)->group(function () {
 
     Route::GET('reporte-tributario/{archivo}', 'descargarReporteTributario');
 
-    Route::GET('calendar-compras-my-peru', 'eventsCalendarComprasMyperu');
-
     // compras myperu
 
     Route::PUT('update-compras-myperu/{id}', 'comprasMyPeruUpdate');
@@ -98,17 +96,6 @@ Route::controller(PnteTestController::class)->group(function () {
     Route::PUT('switch-test-salida/{slug}', 'switchTestOnOff');
 });
 
-// REACTIVA SECTORES
-Route::controller(ReactivaSectorTextilController::class)->group(function () {
-    Route::GET('calendar-reactiva-sectores', 'eventsCalendarReactivaSectores');
-    Route::POST('reactiva-store', 'storeReactiva');
-});
-
-// COMPRAS MYPERU
-Route::controller(ActividadesUgoComprasMyPeruController::class)->group(function () {
-    Route::POST('compras-myperu-store', 'storeUgoCompras');
-});
-
 Route::controller(ActividadesUgsecoController::class)->group(function () {
 
     Route::POST('ugseco-store', 'storeUgseco');
@@ -117,6 +104,30 @@ Route::controller(ActividadesUgsecoController::class)->group(function () {
 
     Route::PUT('ugseco-update/{slug}', 'updateUgseco');
 
+});
+
+// COMPRAS MYPERU
+Route::controller(ComprasMyPeruController::class)->group(function () {
+
+    Route::GET('compras-myperu-calendar-events', 'eventsCalendarComprasMyperu');
+
+    Route::POST('compras-myperu-store', 'storeComprasMyPeru');
+
+    Route::PUT('compras-myperu-update/{id}', 'updateComprasMyPeru');
+
+    Route::GET('compras-myperu-inscritos/{slug}', 'inscritosComprasMyPeru');
+});
+
+// REACTIVA SECTORES
+Route::controller(ReactivaSectorTextilController::class)->group(function () {
+
+    Route::GET('reactiva-calendar-events', 'eventsCalendarReactivaSectores');
+
+    Route::POST('reactiva-store', 'storeReactiva');
+
+    Route::PUT('reactiva-update/{id}', 'updateReactiva');
+
+    Route::GET('reactiva-inscritos/{slug}', 'inscritosReactiva');
 });
 
 // event-pnte 🔒
@@ -198,13 +209,16 @@ Route::controller(ComprasPeruController::class)->group(function () {
     Route::POST('compras-myperu-test-end-responses', 'comprasMyPeruTestEndResponses');
 });
 
-Route::controller(ReactivaSectorTextilController::class)->group(function () {
-    Route::GET('calendar-reactiva-sectores-public', 'eventsCalendarReactivaSectoresPublic');
-
-});
-
 Route::controller(ActividadesPublicUgsecoController::class)->group(function () {
     Route::GET('detalle-curso-cooperativas-ugseco/{slug}', 'detalleCursosCooperativasUgseco');
+});
+
+Route::controller(ReactivaSectorTextilController::class)->group(function () {
+
+    Route::POST('reactiva-esta-inscrito-en-este-evento', 'inscritoEventoReactiva');    // ... Buscamos el DNI para el test de salida
+
+    Route::GET('calendar-reactiva-sectores-public', 'eventsCalendarReactivaSectoresPublic');
+
 });
 
 // event-pnte-public 🌍
