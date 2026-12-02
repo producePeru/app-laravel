@@ -5243,8 +5243,6 @@ class DownloadAttendanceController extends Controller
             'empresario.rubro:id,name',
             'empresario.actividadComercial:id,name',
 
-            // ASISTENCIAS POR FECHA
-            'asistencias:id,empresario_actividad_id,slug,numero_dni,fecha,fecha_hora',
         ])
             ->where('slug', $slug)
 
@@ -5273,9 +5271,6 @@ class DownloadAttendanceController extends Controller
 
         $row = 2;
         $index = 1;
-        $fechasAsistencia = $request->filled('dateEvent')
-            ? [$request->input('dateEvent')]
-            : ($actividad->fechas ?? []);
 
         $roles = [
             'dir' => 'DIRIGENTE',
@@ -5288,7 +5283,6 @@ class DownloadAttendanceController extends Controller
             &$index,
             $sheet,
             $actividad,
-            $fechasAsistencia,
             $slug
         ) {
             $pntTest = PntTest::where('slug', $slug)->first();
@@ -5298,9 +5292,9 @@ class DownloadAttendanceController extends Controller
             $sheet->setCellValue('AH1', 'FECHA DE NACIMIENTO');
             $headerColumnIndex = Coordinate::columnIndexFromString('AI');
 
-            foreach ($fechasAsistencia as $fechaHeader) {
+            foreach (['FECHA SELECCIONADA', 'FECHA QUE REALIZO TEST DE SALIDA'] as $fechaHeader) {
                 $headerColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($headerColumnIndex);
-                $sheet->setCellValue("{$headerColumn}1", Carbon::parse($fechaHeader)->format('d/m/Y'));
+                $sheet->setCellValue("{$headerColumn}1", $fechaHeader);
                 $sheet->duplicateStyle($sheet->getStyle($headerStyleSource), "{$headerColumn}1");
                 $headerColumnIndex++;
             }
@@ -5331,6 +5325,11 @@ class DownloadAttendanceController extends Controller
                 $sheet->duplicateStyle($sheet->getStyle($headerStyleSource), "{$headerColumn}1");
                 $headerColumnIndex++;
             }
+
+            $calificacionColumn = Coordinate::stringFromColumnIndex($headerColumnIndex);
+            $sheet->setCellValue("{$calificacionColumn}1", 'CALIFICACION');
+            $sheet->duplicateStyle($sheet->getStyle($headerStyleSource), "{$calificacionColumn}1");
+            $headerColumnIndex++;
 
             if ($headerColumnIndex > Coordinate::columnIndexFromString('AH')) {
                 $lastHeaderColumn = Coordinate::stringFromColumnIndex($headerColumnIndex - 1);
@@ -5506,25 +5505,14 @@ class DownloadAttendanceController extends Controller
                 );
                 $col++;
 
-                // ASISTENCIA POR FECHA (una columna por cada fecha del evento)
-                foreach ($fechasAsistencia as $fecha) {
-                    $asistio = false;
-                    $asistencia = null;
-                    foreach (($item->asistencias ?? []) as $a) {
-                        try {
-                            $fa = $a->fecha ? $a->fecha->format('Y-m-d') : null;
-                            if ($fa === $fecha) {
-                                $asistencia = $a;
-                                $asistio = true;
-                                break;
-                            }
-                        } catch (\Exception $e) {
-                            continue;
-                        }
-                    }
+                // FECHA SELECCIONADA Y FECHA DEL TEST DE SALIDA
+                foreach ([
+                    $item->fecha_seleccionada ? Carbon::parse($item->fecha_seleccionada)->format('d/m/Y') : '',
+                    $item->fecha_ts ? $item->fecha_ts->format('d/m/Y H:i') : '',
+                ] as $fechaValor) {
                     $sheet->setCellValue(
                         "{$col}{$row}",
-                        $asistio ? ($asistencia->fecha_hora ? $asistencia->fecha_hora->format('d/m/Y H:i') : 'SI') : 'x'
+                        $fechaValor
                     );
                     $sheet->getStyle("{$col}{$row}")->getBorders()->getAllBorders()
                         ->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FF000000');
@@ -5578,9 +5566,14 @@ class DownloadAttendanceController extends Controller
 
                 // RATINGS
                 $ratings = $item->ratings ?? [];
+                $valoresRatings = [];
                 foreach ($preguntasRatings as $indexPregunta => $pregunta) {
                     $valor = $ratings['rating_'.($indexPregunta + 1)] ?? null;
                     $respuestaRating = null;
+
+                    if (is_numeric($valor) && $valor >= 1 && $valor <= 5) {
+                        $valoresRatings[] = (float) $valor;
+                    }
 
                     if ($valor !== null && isset($pregunta['opciones'][$valor - 1])) {
                         $respuestaRating = $pregunta['opciones'][$valor - 1]['label']
@@ -5599,6 +5592,17 @@ class DownloadAttendanceController extends Controller
                         ->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FF000000');
                     $col++;
                 }
+
+                $calificacion = count($valoresRatings) > 0
+                    ? round(array_sum($valoresRatings) / count($valoresRatings), 2)
+                    : null;
+                $sheet->setCellValue("{$calificacionColumn}{$row}", $calificacion);
+                $sheet->getStyle("{$calificacionColumn}{$row}")->getNumberFormat()->setFormatCode('0.00');
+                $sheet->getStyle("{$calificacionColumn}{$row}")->getFill()
+                    ->setFillType(Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFE4DFEC');
+                $sheet->getStyle("{$calificacionColumn}{$row}")->getBorders()->getAllBorders()
+                    ->setBorderStyle(Border::BORDER_THIN)->getColor()->setARGB('FF000000');
 
                 $row++;
             }

@@ -74,7 +74,6 @@ Route::controller(DownloadAttendanceController::class)->group(function () {
 
     Route::POST('export-inscritos-por-slug-compras/{slug}', 'exportInscritosPorSlugCompras');   // compras + test + satisfaccion
 
-
 });
 
 Route::controller(DownloadConvenioController::class)->group(function () {

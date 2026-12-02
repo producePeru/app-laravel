@@ -497,6 +497,7 @@ class ComprasMyPeruController extends Controller
                     'id' => $item->id,
                     'actividad_id' => $item->actividad_id,
                     'slug' => $item->slug,
+                    'fecha_seleccionada' => $item->fecha_seleccionada,
                     'fecha_asistencia' => $item->fecha_asistencia ? true : false,
                     'asistire' => $item->asistire,
                     'created_at' => $item->created_at?->format('Y-m-d H:i:s'),
