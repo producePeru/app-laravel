@@ -215,7 +215,9 @@ Route::controller(ActividadesPublicUgsecoController::class)->group(function () {
 
 Route::controller(ReactivaSectorTextilController::class)->group(function () {
 
-    Route::POST('reactiva-esta-inscrito-en-este-evento', 'inscritoEventoReactiva');    // ... Buscamos el DNI para el test de salida
+    Route::POST('reactiva-esta-inscrito-en-este-evento', 'estaInscritoEventoReactiva');    // ... Buscamos el DNI para el test de salida
+
+    Route::POST('reactiva-respuestas-prueba-salida', 'respuestasReactivaPruebaSalida');
 
     Route::GET('calendar-reactiva-sectores-public', 'eventsCalendarReactivaSectoresPublic');
 

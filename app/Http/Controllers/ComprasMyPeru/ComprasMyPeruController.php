@@ -649,4 +649,7 @@ class ComprasMyPeruController extends Controller
             ], 500);
         }
     }
+
+    // PUBLICO REACT *
+
 }
