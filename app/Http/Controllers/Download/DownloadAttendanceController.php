@@ -5327,7 +5327,7 @@ class DownloadAttendanceController extends Controller
             }
 
             $calificacionColumn = Coordinate::stringFromColumnIndex($headerColumnIndex);
-            $sheet->setCellValue("{$calificacionColumn}1", 'CALIFICACION');
+            $sheet->setCellValue("{$calificacionColumn}1", 'ÍNDICE DE SATISFACCIÓN DE LA CAPACITACIÓN');
             $sheet->duplicateStyle($sheet->getStyle($headerStyleSource), "{$calificacionColumn}1");
             $headerColumnIndex++;
 

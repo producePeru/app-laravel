@@ -166,7 +166,7 @@ Route::controller(ActividadPublicPnteController::class)->group(function () {
 
     Route::GET('inscritos-feria-page/{slug}', 'inscritosFeriaPage');
 
-    Route::POST('marcar-mi-asistencia/{slug}', 'marcarMiAsistencia');
+    Route::POST('marcar-mi-asistencia/{slug}', 'marcarMiAsistencia');   // para compras & reactiva
 
     Route::GET('inscritos-ugseco', 'inscritosPorSlugPublicUgseco');
 });

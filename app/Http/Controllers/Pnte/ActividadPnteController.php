@@ -1204,30 +1204,19 @@ class ActividadPnteController extends Controller
 
     public function updateAsistenciaFecha(Request $request)
     {
+        $validated = $request->validate([
+            'slug' => 'required|string',
+            'numero_dni' => 'required|string',
+            'check' => 'required|boolean',
+            'date' => 'nullable|string',
+            'fecha' => 'nullable|date_format:Y-m-d',
+        ]);
+        $fecha = $validated['fecha'] ?? null;
+        $marcar = $request->boolean('check');
+
         try {
-
-            $request->validate([
-                'slug' => 'required|string',
-                'numero_dni' => 'required|string',
-                'check' => 'required|boolean',
-                'date' => 'nullable|string',
-                'fecha' => 'nullable|date_format:Y-m-d',
-            ]);
-
-            $registro = EmpresarioActividad::where('slug', $request->slug)
-                ->where('numero_dni', $request->numero_dni)
-                ->first();
-
-            if (! $registro) {
-
-                return response()->json([
-                    'status' => 404,
-                    'message' => 'No se encontró el registro.',
-                ], 404);
-            }
-
             // Apagado (0/null) = bloqueado: no se puede marcar/desmarcar asistencia.
-            $actividad = ActividadPnte::where('slug', $request->slug)->first();
+            $actividad = ActividadPnte::where('slug', $validated['slug'])->first();
             if (! $actividad || ! $actividad->switch_asistencias) {
                 return response()->json([
                     'status' => 403,
@@ -1235,46 +1224,57 @@ class ActividadPnteController extends Controller
                 ], 403);
             }
 
-            if ($request->filled('fecha')) {
+            return DB::transaction(function () use ($validated, $fecha, $marcar) {
+                $inscripciones = EmpresarioActividad::where('slug', $validated['slug'])
+                    ->where('numero_dni', $validated['numero_dni'])
+                    ->orderBy('id')
+                    ->lockForUpdate();
 
-                $fecha = $request->input('fecha');
+                $registro = $fecha === null
+                    ? (clone $inscripciones)->first()
+                    : (clone $inscripciones)->whereDate('fecha_seleccionada', $fecha)->first();
 
-                if ($request->boolean('check')) {
-                    $registro->asistencias()->updateOrCreate(
-                        ['fecha' => $fecha],
-                        [
-                            'slug' => $registro->slug,
-                            'numero_dni' => $registro->numero_dni,
-                            'fecha_hora' => now(),
-                        ]
-                    );
-                } else {
-                    $registro->asistencias()->whereDate('fecha', $fecha)->delete();
+                if ($fecha !== null && ! $registro) {
+                    // Algunos eventos usan una sola inscripción para todas sus fechas.
+                    $alternativas = $inscripciones->limit(2)->get();
+                    $registro = $alternativas->count() === 1 ? $alternativas->first() : null;
                 }
 
-                $primera = $registro->asistencias()
-                    ->orderBy('fecha')
-                    ->orderBy('fecha_hora')
-                    ->first();
+                if (! $registro) {
+                    return response()->json([
+                        'status' => 404,
+                        'message' => 'No se encontró el registro.',
+                    ], 404);
+                }
 
-                $registro->update([
-                    'fecha_asistencia' => $primera
-                        ? ($primera->fecha_hora ?? now())->format('d/m/Y h:i a')
-                        : null,
-                ]);
-            } else {
-                $registro->update([
-                    'fecha_asistencia' => $request->check
-                        ? $request->date
-                        : null,
-                ]);
-            }
+                if ($fecha === null) {
+                    $fechaAsistencia = $marcar ? ($validated['date'] ?? null) : null;
+                } else {
+                    if ($marcar) {
+                        $registro->asistencias()->firstOrCreate(
+                            ['fecha' => $fecha],
+                            [
+                                'slug' => $registro->slug,
+                                'numero_dni' => $registro->numero_dni,
+                                'fecha_hora' => now(),
+                            ]
+                        );
+                    } else {
+                        $registro->asistencias()->whereDate('fecha', $fecha)->delete();
+                    }
 
-            return response()->json([
-                'status' => 200,
-                'message' => 'Asistencia actualizada correctamente.',
-                'data' => $registro,
-            ]);
+                    $primera = $registro->asistencias()->orderBy('fecha')->orderBy('fecha_hora')->first();
+                    $fechaAsistencia = $primera?->fecha_hora?->format('d/m/Y h:i a');
+                }
+
+                $registro->update(['fecha_asistencia' => $fechaAsistencia]);
+
+                return response()->json([
+                    'status' => 200,
+                    'message' => 'Asistencia actualizada correctamente.',
+                    'data' => $registro,
+                ]);
+            });
         } catch (\Exception $e) {
 
             return response()->json([

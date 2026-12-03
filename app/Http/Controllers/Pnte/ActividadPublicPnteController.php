@@ -1646,7 +1646,8 @@ class ActividadPublicPnteController extends Controller
         ]);
 
         try {
-            $actividad = ActividadPnte::where('slug', $slug)->first();
+            $actividad = ActividadPnte::where('slug', $slug)
+                ->first(['fechas', 'switch_asistencias', 'link']);
 
             if (! $actividad) {
                 return response()->json([
@@ -1679,54 +1680,63 @@ class ActividadPublicPnteController extends Controller
                 ], 403);
             }
 
-            $registro = EmpresarioActividad::with([
-                'empresario:id,nombres,apellido_paterno,apellido_materno',
-            ])
-                ->where('slug', $slug)
-                ->where('numero_dni', $validated['numero_dni'])
-                ->first();
+            return DB::transaction(function () use ($actividad, $slug, $fechaHoy, $validated) {
+                $registro = EmpresarioActividad::with('empresario:id,nombres,apellido_paterno,apellido_materno')
+                    ->where('slug', $slug)
+                    ->where('numero_dni', $validated['numero_dni'])
+                    ->where(function ($query) use ($fechaHoy) {
+                        $query->whereDate('fecha_seleccionada', $fechaHoy)
+                            ->orWhereNull('fecha_seleccionada');
+                    })
+                    ->orderByRaw('CASE WHEN fecha_seleccionada IS NULL THEN 1 ELSE 0 END')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->first();
 
-            if (! $registro) {
+                if (! $registro) {
+                    return response()->json([
+                        'status' => 404,
+                        'message' => 'No se encontró una inscripción para esos datos en la fecha de hoy.',
+                    ], 404);
+                }
+
+                $asistencia = $registro->asistencias()->firstOrCreate(
+                    ['fecha' => $fechaHoy],
+                    [
+                        'slug' => $registro->slug,
+                        'numero_dni' => $registro->numero_dni,
+                        'fecha_hora' => now(),
+                    ]
+                );
+
+                $primeraAsistencia = $registro->asistencias()
+                    ->orderBy('fecha')
+                    ->orderBy('fecha_hora')
+                    ->first();
+                $fechaMarcada = ($asistencia->fecha_hora ?? now())->format('d/m/Y h:i a');
+                $fechaPrimeraAsistencia = $primeraAsistencia?->fecha_hora?->format('d/m/Y h:i a') ?? $fechaMarcada;
+
+                $registro->update(['fecha_asistencia' => $fechaPrimeraAsistencia]);
+
+                $empresario = $registro->empresario;
+                $apellidos = trim(implode(' ', array_filter([
+                    $empresario?->apellido_paterno,
+                    $empresario?->apellido_materno,
+                ])));
+
                 return response()->json([
-                    'status' => 404,
-                    'message' => 'No se encontró una inscripción para esos datos.',
-                ], 404);
-            }
-
-            $asistencia = $registro->asistencias()->updateOrCreate(
-                ['fecha' => $fechaHoy],
-                [
-                    'slug' => $registro->slug,
-                    'numero_dni' => $registro->numero_dni,
-                    'fecha_hora' => now(),
-                ]
-            );
-
-            $primeraAsistencia = $registro->asistencias()
-                ->orderBy('fecha')
-                ->orderBy('fecha_hora')
-                ->first();
-            $fechaAsistencia = ($asistencia->fecha_hora ?? now())->format('d/m/Y h:i a');
-
-            $registro->update([
-                'fecha_asistencia' => $primeraAsistencia?->fecha_hora
-                    ? $primeraAsistencia->fecha_hora->format('d/m/Y h:i a')
-                    : $fechaAsistencia,
-            ]);
-
-            $nombre = trim(implode(' ', array_filter([
-                $registro->empresario?->nombres,
-                $registro->empresario?->apellido_paterno,
-                $registro->empresario?->apellido_materno,
-            ])));
-            $registro->setAttribute('nombre', $nombre);
-            $registro->setAttribute('fecha_asistencia_marcada', $fechaAsistencia);
-
-            return response()->json([
-                'status' => 200,
-                'message' => 'Asistencia marcada correctamente.',
-                'data' => $registro,
-            ]);
+                    'status' => 200,
+                    'message' => 'Asistencia marcada correctamente.',
+                    'data' => [
+                        'nombre' => trim($empresario?->nombres.' '.$apellidos),
+                        'nombres' => $empresario?->nombres,
+                        'apellidos' => $apellidos,
+                        'link' => $actividad->link,
+                        'fecha_asistencia' => $fechaPrimeraAsistencia,
+                        'fecha_asistencia_marcada' => $fechaMarcada,
+                    ],
+                ]);
+            });
         } catch (\Throwable $e) {
             Log::error('Error al marcar mi asistencia: '.$e->getMessage(), [
                 'slug' => $slug,
