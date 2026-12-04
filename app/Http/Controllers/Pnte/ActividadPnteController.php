@@ -1520,6 +1520,7 @@ class ActividadPnteController extends Controller
             'horario.*.fecha' => 'required|date_format:Y-m-d',
             'horario.*.horaInicio' => 'required|string',
             'horario.*.horaFin' => 'required|string',
+            'horario.*.representante_id' => 'required|exists:users,id',
 
             'tipo_actividad_id' => 'required|exists:tipo_actividad,id',
             'nombre_actividad_id' => 'required|exists:nombre_actividad,id',

@@ -11,6 +11,7 @@ use App\Models\ConvenioGestion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class ConvenioController extends Controller
 {
@@ -153,9 +154,7 @@ class ConvenioController extends Controller
             DB::transaction(function () use ($request, $convenio) {
                 $convenio->update($this->datosConvenio($request));
 
-                // Se reemplazan los hijos por lo enviado (lo que se quitó en el front se borra)
                 $convenio->contactos()->delete();
-                $convenio->compromisos()->delete();
                 $convenio->adendas()->delete();
 
                 $this->sincronizarHijos($convenio, $request, true);
@@ -166,6 +165,8 @@ class ConvenioController extends Controller
                 'message' => 'Convenio actualizado correctamente.',
                 'data' => $convenio->fresh()->load(['contactos', 'compromisos', 'adendas', 'gestion']),
             ]);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             Log::error('Error al actualizar convenio: '.$e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
@@ -191,7 +192,15 @@ class ConvenioController extends Controller
             'contactos.*.celular' => 'nullable|string|max:20',
             'compromisos' => 'nullable|array',
             'compromisos.*' => 'nullable|array',
-            'compromisos.*.*' => 'nullable|string',
+            'compromisos.*.*' => ['nullable', function ($atributo, $valor, $fallar) {
+                if (is_string($valor)) {
+                    return;
+                }
+                if (! is_array($valor) || ! is_string($valor['texto'] ?? null)
+                    || (isset($valor['id']) && filter_var($valor['id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
+                    $fallar('El compromiso no tiene un formato válido.');
+                }
+            }],
             'fechaEmision' => 'required|date',
             'inicioVigencia' => 'required|date',
             'tipoRenovacion' => 'required|in:automatico,coordinada',
@@ -225,6 +234,48 @@ class ConvenioController extends Controller
             'avances' => 'nullable|string',
             'observaciones' => 'nullable|string',
         ];
+    }
+
+    private function sincronizarCompromisos(Convenio $convenio, Request $request, bool $esActualizacion): void
+    {
+        if ($esActualizacion && ! $request->has('compromisos')) {
+            return;
+        }
+
+        $existentes = $esActualizacion ? $convenio->compromisos()->lockForUpdate()->get()->keyBy('id') : collect();
+        foreach (ConvenioCompromiso::TIPOS as $tipo) {
+            $orden = 1;
+            foreach ((array) $request->input("compromisos.{$tipo}", []) as $item) {
+                $texto = trim((string) (is_array($item) ? $item['texto'] : $item));
+                if ($texto === '') {
+                    continue;
+                }
+
+                $id = is_array($item) ? ($item['id'] ?? null) : null;
+                $registro = $id !== null ? $existentes->get((int) $id) : null;
+                if ($id !== null && ! $registro) {
+                    throw ValidationException::withMessages(['compromisos' => 'El compromiso no pertenece al convenio o está repetido.']);
+                }
+                if (is_string($item)) {
+                    $registro = $existentes->first(fn ($c) => $c->tipo === $tipo && $c->compromiso === $texto);
+                }
+                $datos = ['tipo' => $tipo, 'compromiso' => $texto, 'orden' => $orden++];
+                if ($registro) {
+                    $registro->update($datos);
+                    $existentes->forget($registro->id);
+                } else {
+                    $convenio->compromisos()->create($datos);
+                }
+            }
+        }
+
+        foreach ($existentes as $registro) {
+            if ($registro->planesTrabajo()->withTrashed()->exists() || $registro->medios()->exists()
+                || $registro->avances()->where(fn ($q) => $q->whereNotNull('realizado')->orWhereNotNull('actividad'))->exists()) {
+                throw ValidationException::withMessages(['compromisos' => 'No se puede quitar un compromiso con planes, evidencias o avances registrados.']);
+            }
+            $registro->delete();
+        }
     }
 
     private function datosConvenio(Request $request): array
@@ -265,22 +316,7 @@ class ConvenioController extends Controller
             ]);
         }
 
-        // Compromisos (solo textos no vacíos, con orden correlativo por tipo)
-        foreach (ConvenioCompromiso::TIPOS as $tipo) {
-            $orden = 1;
-            foreach ((array) $request->input("compromisos.{$tipo}", []) as $texto) {
-                $texto = trim((string) $texto);
-                if ($texto === '') {
-                    continue;
-                }
-                ConvenioCompromiso::create([
-                    'convenio_id' => $convenio->id,
-                    'tipo' => $tipo,
-                    'compromiso' => $texto,
-                    'orden' => $orden++,
-                ]);
-            }
-        }
+        $this->sincronizarCompromisos($convenio, $request, $esActualizacion);
 
         // Adendas (solo con rango de fechas)
         foreach ((array) $request->input('adendas', []) as $i => $a) {

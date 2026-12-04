@@ -2,8 +2,22 @@
 
 use App\Http\Controllers\Convenio\ConvenioArchivoController;
 use App\Http\Controllers\Convenio\ConvenioController;
+use App\Http\Controllers\Convenio\ConvenioPlanTrabajoController;
 use App\Http\Controllers\Convenio\ConvenioSeguimientoController;
 use Illuminate\Support\Facades\Route;
+
+Route::controller(ConvenioPlanTrabajoController::class)->group(function () {
+    Route::get('actividades-planes', 'actividades');
+    Route::get('{convenio}/planes', 'contexto')->whereNumber('convenio');
+    Route::get('{convenio}/planes/seleccion', 'listarSeleccion')->whereNumber('convenio');
+    Route::get('{convenio}/planes/seguimiento', 'seguimiento')->whereNumber('convenio');
+    Route::post('{convenio}/planes', 'guardarSeleccion')->whereNumber('convenio');
+    Route::get('{convenio}/compromisos/{compromiso}/planes', 'index')->whereNumber(['convenio', 'compromiso']);
+    Route::post('{convenio}/compromisos/{compromiso}/planes', 'store')->whereNumber(['convenio', 'compromiso']);
+    Route::delete('{convenio}/compromisos/{compromiso}/planes/{plan}', 'eliminar')->whereNumber(['convenio', 'compromiso', 'plan']);
+    Route::get('{convenio}/compromisos/{compromiso}/planes/{plan}/evidencias/{evidencia}', 'descargar')
+        ->whereNumber(['convenio', 'compromiso', 'plan', 'evidencia']);
+});
 
 Route::controller(ConvenioController::class)->group(function () {
 

@@ -8,6 +8,7 @@ use App\Http\Controllers\Pnte\ActividadesUgsecoController;
 use App\Http\Controllers\Pnte\ActividadPnteController;
 use App\Http\Controllers\Pnte\ActividadPublicPnteController;
 use App\Http\Controllers\Pnte\PnteTestController;
+use App\Http\Controllers\PP03\Pp03Controller;
 use Illuminate\Support\Facades\Route;
 
 Route::controller(ActividadPnteController::class)->group(function () {
@@ -128,6 +129,13 @@ Route::controller(ReactivaSectorTextilController::class)->group(function () {
     Route::PUT('reactiva-update/{id}', 'updateReactiva');
 
     Route::GET('reactiva-inscritos/{slug}', 'inscritosReactiva');
+});
+
+// PP093
+Route::controller(Pp03Controller::class)->group(function () {
+
+    Route::GET('eventos-pp093-list', 'eventosPP093List');
+
 });
 
 // event-pnte 🔒

@@ -48,4 +48,9 @@ class ConvenioCompromiso extends Model
     {
         return $this->hasMany(ConvenioCompromisoAvance::class, 'compromiso_id')->orderBy('corte');
     }
+
+    public function planesTrabajo(): HasMany
+    {
+        return $this->hasMany(ConvenioPlanTrabajo::class, 'compromiso_id');
+    }
 }
