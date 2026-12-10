@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActividadPnte;
 use App\Models\City;
 use App\Models\Eventspp03;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -347,8 +348,30 @@ class Pp03Controller extends Controller
                 $request->input('page', 1)
             );
 
+        // Resolver los capacitadores de todos los horarios de la página en una sola consulta.
+        $capacitadorIds = $actividades->getCollection()->flatMap(function ($actividad) {
+            return collect(is_array($actividad->horario) ? $actividad->horario : [])
+                ->map(fn ($sesion) => $sesion['representante_id'] ?? $actividad->representante_id);
+        })->filter()->unique()->values();
+
+        $capacitadores = User::whereIn('id', $capacitadorIds)
+            ->get(['id', 'name', 'lastname', 'middlename'])
+            ->keyBy('id');
+
         // Convertir eliminar y prendido: 1/0 → true/false
-        $actividades->getCollection()->transform(function ($actividad) {
+        $actividades->getCollection()->transform(function ($actividad) use ($capacitadores) {
+            if (is_array($actividad->horario)) {
+                $actividad->horario = array_map(function ($sesion) use ($actividad, $capacitadores) {
+                    $representanteId = $sesion['representante_id'] ?? $actividad->representante_id;
+                    $capacitador = $capacitadores->get($representanteId);
+                    $sesion['capacitador_nombre'] = $capacitador
+                        ? implode(' ', array_filter([$capacitador->name, $capacitador->lastname, $capacitador->middlename]))
+                        : null;
+
+                    return $sesion;
+                }, $actividad->horario);
+            }
+
             $actividad->eliminar = $actividad->eliminar === 1;
             $actividad->formulario_registro = $actividad->prendido == 1;
 
