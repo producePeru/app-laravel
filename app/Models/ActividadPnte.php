@@ -62,6 +62,8 @@ class ActividadPnte extends Model
         'switch_asistencias',
         'switch_test',
         'switch_institucion',
+
+        'es_convenio',
     ];
 
     protected $casts = [
@@ -69,6 +71,7 @@ class ActividadPnte extends Model
         'horario' => 'array',
         'requiere_pasaje' => 'boolean',
         'switch_asistencias' => 'boolean',
+        'es_convenio' => 'boolean',
     ];
 
     // ─── RELACIONES ───────────────────────────────────────────────

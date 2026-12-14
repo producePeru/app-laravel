@@ -51,3 +51,18 @@ ALTER TABLE convenios_plan_evidencias
     ADD COLUMN deleted_at TIMESTAMP NULL AFTER updated_at,
     ADD CONSTRAINT fk_plan_evidencia_usuario FOREIGN KEY (user_id)
         REFERENCES users (id) ON DELETE SET NULL;
+
+
+
+
+
+
+
+
+
+
+
+*************************************************************************************************
+
+ALTER TABLE actividades_pnte
+  ADD COLUMN es_convenio TINYINT(1) NULL DEFAULT NULL AFTER switch_institucion;

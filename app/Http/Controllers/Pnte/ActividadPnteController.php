@@ -71,6 +71,7 @@ class ActividadPnteController extends Controller
             'especial' => 'nullable',
 
             'switch_institucion' => 'nullable',
+            'es_convenio' => 'nullable|boolean',
         ]);
 
         if ((int) $validated['unidad'] === 3) {
@@ -214,6 +215,7 @@ class ActividadPnteController extends Controller
             'especial' => 'nullable',
 
             'switch_institucion' => 'nullable',
+            'es_convenio' => 'nullable|boolean',
         ]);
 
         if ((int) $validated['unidad'] === 3) {
@@ -393,6 +395,7 @@ class ActividadPnteController extends Controller
                 'prendido',
                 'switch_test',
                 'switch_institucion',
+                'es_convenio',
                 'especial',
                 'created_at',
             ])
