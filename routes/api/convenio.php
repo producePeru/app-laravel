@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Convenio\CompromisosController;
 use App\Http\Controllers\Convenio\ConvenioArchivoController;
 use App\Http\Controllers\Convenio\ConvenioController;
 use App\Http\Controllers\Convenio\ConvenioPlanTrabajoController;
@@ -17,6 +18,14 @@ Route::controller(ConvenioPlanTrabajoController::class)->group(function () {
     Route::delete('{convenio}/compromisos/{compromiso}/planes/{plan}', 'eliminar')->whereNumber(['convenio', 'compromiso', 'plan']);
     Route::get('{convenio}/compromisos/{compromiso}/planes/{plan}/evidencias/{evidencia}', 'descargar')
         ->whereNumber(['convenio', 'compromiso', 'plan', 'evidencia']);
+});
+
+Route::controller(CompromisosController::class)->group(function () {
+
+    Route::get('compromisos-actividades', 'actividades');
+
+    Route::get('compromisos-reuniones', 'reuniones');
+
 });
 
 Route::controller(ConvenioController::class)->group(function () {
