@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Convenio;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActividadPnte;
+use App\Models\ConvenioPlanTrabajo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -248,5 +249,80 @@ class CompromisosController extends Controller
         ]);
     }
 
-    public function reuniones(Request $request): JsonResponse {}
+    public function reuniones(Request $request): JsonResponse
+    {
+        $request->validate([
+            'page' => 'nullable|integer|min:1',
+            'pageSize' => 'nullable|integer|min:1|max:100',
+            'year' => 'nullable|integer|digits:4',
+            'rangeDate' => 'nullable|array|size:2',
+            'rangeDate.*' => 'required|date_format:Y-m-d',
+            'name' => 'nullable|string',
+            'convenio' => 'nullable|integer|exists:convenios,id',
+        ]);
+
+        $pageSize = $request->input('pageSize', 10);
+
+        $reuniones = ConvenioPlanTrabajo::with([
+            'actividad:id,tema,slug',
+            'evidencias',
+            'usuario:id,name,lastname,middlename',
+            'compromiso:id,convenio_id,compromiso',
+            'compromiso.convenio:id,nombre_convenio',
+        ])
+            ->where('tipo', 'reunion')
+
+            // ✅ FILTRO: convenio (a través del compromiso)
+            ->when($request->filled('convenio'), function ($q) use ($request) {
+                $q->whereHas('compromiso', function ($q) use ($request) {
+                    $q->where('convenio_id', $request->input('convenio'));
+                });
+            })
+
+            // ✅ FILTRO: year
+            ->when($request->filled('year'), function ($q) use ($request) {
+                $q->whereYear('fecha', $request->input('year'));
+            })
+
+            // ✅ FILTRO: tema
+            ->when($request->filled('name'), function ($q) use ($request) {
+                $name = trim($request->input('name'));
+                $q->where('tema', 'LIKE', "%{$name}%");
+            })
+
+            // ✅ FILTRO: rangeDate
+            ->when($request->filled('rangeDate'), function ($q) use ($request) {
+                [$from, $to] = $request->input('rangeDate');
+                $q->whereBetween('fecha', [$from, $to]);
+            })
+
+            ->orderByRaw('fecha IS NULL, fecha DESC')
+            ->orderByDesc('id')
+            ->paginate(
+                $pageSize,
+                ['*'],
+                'page',
+                $request->input('page', 1)
+            );
+
+        return response()->json([
+            'status' => 200,
+            'message' => 'Reuniones obtenidas correctamente.',
+            'data' => [
+                'current_page' => $reuniones->currentPage(),
+                'data' => $reuniones->items(),
+                'first_page_url' => $reuniones->url(1),
+                'from' => $reuniones->firstItem(),
+                'last_page' => $reuniones->lastPage(),
+                'last_page_url' => $reuniones->url($reuniones->lastPage()),
+                'links' => $reuniones->linkCollection()->toArray(),
+                'next_page_url' => $reuniones->nextPageUrl(),
+                'path' => $reuniones->path(),
+                'per_page' => $reuniones->perPage(),
+                'prev_page_url' => $reuniones->previousPageUrl(),
+                'to' => $reuniones->lastItem(),
+                'total' => $reuniones->total(),
+            ],
+        ]);
+    }
 }
