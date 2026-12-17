@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ActividadPnte extends Model
@@ -134,6 +135,11 @@ class ActividadPnte extends Model
     public function empresariosActividad()
     {
         return $this->hasMany(EmpresarioActividad::class, 'slug', 'slug');
+    }
+
+    public function planesTrabajo(): HasMany
+    {
+        return $this->hasMany(ConvenioPlanTrabajo::class, 'actividad_id')->orderByDesc('id');
     }
 
     public function tainnerPp093(): BelongsTo

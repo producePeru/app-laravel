@@ -25,6 +25,7 @@ class CompromisosController extends Controller
             'tipo_actividad_id' => 'nullable|integer|exists:tipo_actividad,id',
             'asesor' => 'nullable|integer',
             'pnte' => 'nullable|integer',
+            'convenio' => 'nullable|integer|exists:convenios,id',
 
             // ✅ NUEVO
             'unidad' => 'nullable|integer',
@@ -67,6 +68,9 @@ class CompromisosController extends Controller
             'representante:id,name,lastname,middlename',
             'modalidad:id,name',
             'tainnerPp093:id,nombres_apellidos',
+            'planesTrabajo:id,actividad_id,compromiso_id',
+            'planesTrabajo.compromiso:id,convenio_id,compromiso',
+            'planesTrabajo.compromiso.convenio:id,nombre_convenio,institucion',
         ])
             ->select([
                 'id',
@@ -143,6 +147,13 @@ class CompromisosController extends Controller
             // ✅ FILTRO: pnte
             ->when($request->filled('pnte'), function ($q) use ($request) {
                 $q->where('tipo_actividad_id', $request->input('pnte'));
+            })
+
+            // ✅ FILTRO: convenio (a través de los planes de trabajo)
+            ->when($request->filled('convenio'), function ($q) use ($request) {
+                $q->whereHas('planesTrabajo.compromiso', function ($q) use ($request) {
+                    $q->where('convenio_id', $request->input('convenio'));
+                });
             })
 
             // ✅ FILTRO: tipo_actividad_id
@@ -268,7 +279,7 @@ class CompromisosController extends Controller
             'evidencias',
             'usuario:id,name,lastname,middlename',
             'compromiso:id,convenio_id,compromiso',
-            'compromiso.convenio:id,nombre_convenio',
+            'compromiso.convenio:id,nombre_convenio,institucion',
         ])
             ->where('tipo', 'reunion')
 
