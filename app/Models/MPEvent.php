@@ -36,10 +36,13 @@ class MPEvent extends Model
         'place',
 
         'user_id',
+
+        'es_convenio',
     ];
 
     protected $casts = [
         'dates' => 'array',
+        'es_convenio' => 'boolean',
     ];
 
     public function capacitador()

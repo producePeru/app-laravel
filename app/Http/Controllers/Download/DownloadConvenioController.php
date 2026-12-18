@@ -32,6 +32,10 @@ class DownloadConvenioController extends Controller
             'contactos',
             'compromisos.avances.medios',
             'compromisos.medios',
+            'compromisos.planesTrabajo.evidencias',
+            'compromisos.planesTrabajo.actividad:id,tema,slug,fechas,tipo_actividad_id,nombre_actividad_id',
+            'compromisos.planesTrabajo.actividad.tipoActividad:id,name',
+            'compromisos.planesTrabajo.actividad.nombreActividad:id,name',
             'adendas',
             'gestion',
         ])->find($id);
@@ -52,8 +56,6 @@ class DownloadConvenioController extends Controller
             ], 404);
         }
 
-        // La plantilla trae un gráfico: hay que incluirlo al leer y al
-        // escribir, si no se pierde en el archivo descargado.
         $reader = IOFactory::createReader('Xlsx');
         $reader->setIncludeCharts(true);
         $spreadsheet = $reader->load($templatePath);
@@ -61,7 +63,6 @@ class DownloadConvenioController extends Controller
 
         $fmtFecha = fn ($v) => $v ? Carbon::parse($v)->format('d/m/Y') : '';
 
-        // ── Cabecera ──────────────────────────────────────────────
         $sheet->setCellValue('B3', $convenio->nombre_convenio);
         $sheet->setCellValue('B4', $fmtFecha($convenio->fecha_emision));
 
@@ -85,18 +86,28 @@ class DownloadConvenioController extends Controller
         $sheet->setCellValue('B8', $this->textoContactos($convenio, ['repContraparte', 'repContraparte2', 'coordContraparte', 'coordContraparte2']));
         $sheet->setCellValue('B9', $convenio->estado);
 
-        // Plan de trabajo: SI/NO con X en C10 (SI) o E10 (NO).
         $tienePlan = $convenio->gestion && ($convenio->gestion->plan_validado || $convenio->gestion->plan_actividades);
         $sheet->setCellValue('C10', $tienePlan ? 'X' : '');
         $sheet->setCellValue('E10', $tienePlan ? '' : 'X');
 
-        // ── Compromisos dinámicos (datos del corte actual) ──────────
-        // El seguimiento es por cortes semestrales: el reporte muestra
-        // lo avanzado en el corte vigente (o el último si ya finalizó).
         $resumenCortes = ConvenioCortes::resumen($convenio);
         $corteReporte = $resumenCortes['corte_actual']
             ?? collect($resumenCortes['cortes'])->max('numero')
             ?? 1;
+
+        foreach ($convenio->compromisos as $compromiso) {
+            foreach ($compromiso->planesTrabajo as $plan) {
+                $fecha = $plan->fecha ?? collect($plan->actividad ? $plan->actividad->fechas : [])
+                    ->filter(fn ($valor) => is_string($valor) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $valor))
+                    ->sort()->first() ?? $plan->created_at ? $plan->created_at->toDateString() : null;
+                $corte = $fecha ? collect($resumenCortes['cortes'])->first(fn ($periodo) =>
+                    (! $periodo['desde'] || $fecha >= $periodo['desde'])
+                    && (! $periodo['hasta'] || $fecha <= $periodo['hasta'])) : null;
+
+                $plan->setAttribute('fecha_seguimiento', $fecha);
+                $plan->setAttribute('corte', $corte ? $corte['numero'] : null);
+            }
+        }
 
         $institucion = mb_strtoupper(trim((string) $convenio->institucion), 'UTF-8') ?: 'CONTRAPARTE';
         $secciones = [
@@ -115,7 +126,6 @@ class DownloadConvenioController extends Controller
 
             $sheet->setCellValue("A{$headerRow}", $sec['titulo']);
 
-            // Garantiza al menos 1 fila aunque no haya compromisos.
             $total = max($items->count(), 1);
             $extras = $total - 1;
             if ($extras > 0) {
@@ -131,6 +141,7 @@ class DownloadConvenioController extends Controller
 
             if ($items->isEmpty()) {
                 $this->pintarFilaCompromiso($sheet, $primeraRow, '', '', '', collect());
+
                 continue;
             }
 
@@ -138,14 +149,28 @@ class DownloadConvenioController extends Controller
                 $r = $primeraRow + $i;
                 $letra = chr(97 + ($item->orden > 0 ? $item->orden - 1 : $i) % 26).') ';
                 $avance = $item->avances->firstWhere('corte', $corteReporte);
-                $realizado = (string) ($avance->realizado ?? ($corteReporte == 1 ? $item->realizado : '') ?? '');
-                $actividad = (string) ($avance->actividad ?? ($corteReporte == 1 ? $item->actividad : '') ?? '');
-                $medios = $avance ? collect($avance->medios) : collect();
-                if ($corteReporte == 1) {
+
+                $planesDelCorte = collect($item->planesTrabajo)
+                    ->filter(fn ($plan) => $plan->corte == $corteReporte);
+
+                $realizado = $planesDelCorte->isNotEmpty()
+                    ? 'SÍ'
+                    : (($avance && $corteReporte == 1) ? ($avance->realizado ?? ($item->realizado ?? '')) : '');
+
+                $actividad = $this->generarActividadTexto($planesDelCorte);
+
+                $medios = $avance
+                    ? collect($avance->medios)
+                    : collect();
+
+                if ($planesDelCorte->isNotEmpty()) {
+                    $medios = $planesDelCorte->flatMap(fn ($plan) => collect($plan->evidencias));
+                } elseif ($planesDelCorte->isEmpty() && $corteReporte == 1 && ! $avance) {
                     $medios = $medios->concat(
                         collect($item->medios)->filter(fn ($m) => is_null($m->avance_id))->values()
                     )->values();
                 }
+
                 $this->pintarFilaCompromiso(
                     $sheet,
                     $r,
@@ -176,6 +201,101 @@ class DownloadConvenioController extends Controller
         );
     }
 
+    private function generarActividadTexto($planesDelCorte)
+    {
+        $planes = $planesDelCorte->values();
+        if ($planes->isEmpty()) {
+            return '';
+        }
+
+        $rt = new RichText();
+        $primer = true;
+        foreach ($planes as $plan) {
+            if (! $primer) {
+                $rt->createTextRun("\n");
+            }
+            $primer = false;
+
+            $tipo = $plan->tipo === 'capacitacion' ? 'Capacitación' : ($plan->tipo === 'reunion' ? 'Reunión' : ($plan->tipo === 'difusion' ? 'Difusión' : $plan->tipo));
+            $run = $rt->createTextRun($tipo);
+            $run->getFont()->setBold(true)->setColor(new Color(Color::COLOR_RED));
+
+            $texto = $this->formatearPlanTexto($plan);
+            $rt->createTextRun($texto);
+        }
+
+        return $rt;
+    }
+
+    private function formatearPlanTexto($plan): string
+    {
+        if ($plan->tipo === 'capacitacion') {
+            $tema = $plan->actividad ? $plan->actividad->tema : '';
+            $tema = $tema ?: $plan->tipo_capacitacion ?: $plan->tema ?: '';
+            $tipoAct = $plan->actividad ? $plan->actividad->tipoActividad->name : '';
+            $nombreAct = $plan->actividad ? $plan->actividad->nombreActividad->name : '';
+            $detalles = trim(implode(' ', array_filter([$tipoAct, $nombreAct])));
+            if ($detalles) {
+                $tema = $tema . ' (' . $detalles . ')';
+            }
+            return ": " . $tema;
+        }
+
+        if ($plan->tipo === 'reunion') {
+            $detalles = [];
+            if ($plan->fecha_seguimiento) {
+                $detalles[] = Carbon::parse($plan->fecha_seguimiento)->format('d/m/Y');
+            }
+            if ($plan->hora) {
+                $detalles[] = substr($plan->hora, 0, 5);
+            }
+            if ($plan->modalidad === 'presencial') {
+                $detalles[] = 'Presencial';
+            } elseif ($plan->modalidad === 'virtual') {
+                $detalles[] = 'Virtual';
+            } elseif ($plan->modalidad) {
+                $detalles[] = ucfirst($plan->modalidad);
+            }
+            if ($plan->tema) {
+                $detalles[] = $plan->tema;
+            }
+            if ($plan->pautas) {
+                $detalles[] = $plan->pautas;
+            }
+
+            $detalleStr = implode(' · ', $detalles);
+
+            return ': ' . ($plan->tema ?: '') . ($detalleStr ? "\n" . $detalleStr : '');
+        }
+
+        if ($plan->tipo === 'difusion') {
+            $detalles = [];
+            if ($plan->fecha_seguimiento) {
+                $detalles[] = Carbon::parse($plan->fecha_seguimiento)->format('d/m/Y');
+            }
+            if ($plan->hora) {
+                $detalles[] = substr($plan->hora, 0, 5);
+            }
+
+            $medioMap = ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'tiktok' => 'TikTok'];
+            $medio = $medioMap[$plan->medio] ?? $plan->medio;
+            $detalles[] = $medio;
+
+            if ($plan->enlace) {
+                $detalles[] = $plan->enlace;
+            }
+
+            $descripcion = $plan->descripcion ?: $plan->tema ?: '';
+            if ($descripcion) {
+                $detalles[] = $descripcion;
+            }
+
+            return ': ' . implode(' · ', $detalles);
+        }
+
+        return '';
+    }
+
     private function textoContactos(Convenio $convenio, array $tipos): string
     {
         $lineas = [];
@@ -194,37 +314,49 @@ class DownloadConvenioController extends Controller
         return $lineas !== [] ? implode("\n", $lineas) : 'No registrado';
     }
 
-    private function pintarFilaCompromiso($sheet, int $r, string $texto, string $realizado, string $actividad, $medios): void
+    private function pintarFilaCompromiso($sheet, int $r, string $texto, $realizado, $actividad, $medios): void
     {
         $sheet->setCellValue("A{$r}", $texto);
         $sheet->setCellValue("E{$r}", $realizado);
-        $sheet->setCellValue("F{$r}", $actividad);
-        // RichText vacío corrompe la tabla de strings: solo usarlo con archivos.
-        $sheet->setCellValue("G{$r}", $medios->isNotEmpty() ? $this->richTextMedios($medios) : '');
 
-        // Enlaza el primer archivo (un hyperlink por celda).
-        $primero = $medios->first();
-        if ($primero) {
-            $sheet->getCell("G{$r}")->getHyperlink()->setUrl(asset($primero->ruta));
+        $cellF = $sheet->getCell("F{$r}");
+        if ($actividad instanceof RichText) {
+            $cellF->setValue($actividad);
+        } else {
+            $cellF->setValue($actividad);
+        }
+
+        $cellG = $sheet->getCell("G{$r}");
+        if ($medios->isNotEmpty()) {
+            $rt = $this->richTextMedios($medios, $cellG);
+            $cellG->setValue($rt);
+        } else {
+            $cellG->setValue('');
         }
 
         foreach (["A{$r}", "E{$r}", "F{$r}", "G{$r}"] as $coord) {
             $sheet->getStyle($coord)->getAlignment()->setWrapText(true)->setVertical('top');
         }
 
-        // Alto estimado por contenido (A ~85 car./línea, F ~50, G una línea por archivo).
         $lineasA = max(1, (int) ceil(mb_strlen($texto) / 85));
-        $lineasF = max(1, (int) ceil(mb_strlen($actividad) / 50));
-        $lineasG = max(1, $medios->count());
+        $lineasF = max(1, (int) ceil(mb_strlen((string) $actividad) / 45));
+        $lineasG = max(1, $medios->count() + 1);
         $sheet->getRowDimension($r)->setRowHeight(max(30, max($lineasA, $lineasF, $lineasG) * 15));
     }
 
-    private function richTextMedios($medios): RichText
+    private function richTextMedios($medios, $cellG = null): RichText
     {
         $rt = new RichText();
-        foreach ($medios->values() as $i => $m) {
-            $run = $rt->createTextRun(($i > 0 ? "\n" : '').($i + 1).') '.$m->nombre_original);
+        $mediosArray = $medios->values()->toArray();
+        $primero = $medios->first();
+
+        foreach ($mediosArray as $i => $m) {
+            $run = $rt->createTextRun(($i > 0 ? "\n" : '').($i + 1).') '.($m['nombre_original'] ?? $m->nombre_original ?? ''));
             $run->getFont()->setColor(new Color(Color::COLOR_BLUE))->setUnderline(true)->setSize(10);
+        }
+
+        if ($primero && $cellG) {
+            $cellG->getHyperlink()->setUrl(asset($primero->ruta));
         }
 
         return $rt;

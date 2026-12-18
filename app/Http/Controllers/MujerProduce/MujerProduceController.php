@@ -4,6 +4,7 @@ namespace App\Http\Controllers\MujerProduce;
 
 use App\Http\Controllers\Controller;
 use App\Mail\PlanAccionMail;
+use App\Models\ConvenioPlanTrabajo;
 use App\Models\MPAdvice;
 use App\Models\MPAdviceDate;
 use App\Models\MPAttendance;
@@ -193,6 +194,7 @@ class MujerProduceController extends Controller
                 'aliado' => 'nullable',
                 'hourStart' => 'nullable',
                 'hourEnd' => 'nullable',
+                'es_convenio' => 'nullable|boolean',
             ]);
 
             // Generar slug
@@ -219,7 +221,15 @@ class MujerProduceController extends Controller
                 'aliado' => $request->aliado,
                 'hourStart' => $request->hourStart,
                 'hourEnd' => $request->hourEnd,
+                'es_convenio' => $request->boolean('es_convenio'),
             ]);
+
+            if ($evento->es_convenio) {
+                ConvenioPlanTrabajo::create([
+                    'actividad_id' => $evento->id,
+                    'tipo_capacitacion' => 'ugse-mp',
+                ]);
+            }
 
             return response()->json([
                 'success' => true,
@@ -298,6 +308,7 @@ class MujerProduceController extends Controller
 
             'link' => $item->link,
             'aliado' => $item->aliado,
+            'es_convenio' => (bool) $item->es_convenio,
             'province_id' => $item->province->id ?? null,
             'province_name' => $item->province->name ?? null,
             'district_id' => $item->district->id ?? null,
@@ -325,6 +336,7 @@ class MujerProduceController extends Controller
                 'startDate' => 'nullable|date_format:Y-m-d',
                 'endDate' => 'nullable|date_format:Y-m-d',
                 'training_time' => 'sometimes|integer',
+                'es_convenio' => 'sometimes|nullable|boolean',
             ]);
 
             // NO actualizar slug
@@ -332,6 +344,20 @@ class MujerProduceController extends Controller
 
             // Actualizar
             $evento->update($data);
+
+            if ($evento->es_convenio) {
+                ConvenioPlanTrabajo::updateOrCreate(
+                    [
+                        'actividad_id' => $evento->id,
+                        'tipo_capacitacion' => 'ugse_mp',
+                    ],
+                    [
+                        'tipo' => 'capacitacion',
+                        'parte' => 'produce',
+                        'user_id' => Auth::id(),
+                    ]
+                );
+            }
 
             return response()->json([
                 'success' => true,

@@ -372,10 +372,10 @@ class CompromisosController extends Controller
                 $q->whereYear('fecha', $request->input('year'));
             })
 
-            // ✅ FILTRO: tema
+            // ✅ FILTRO: descripción
             ->when($request->filled('name'), function ($q) use ($request) {
                 $name = trim($request->input('name'));
-                $q->where('tema', 'LIKE', "%{$name}%");
+                $q->where('descripcion', 'LIKE', "%{$name}%");
             })
 
             // ✅ FILTRO: rangeDate
