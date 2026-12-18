@@ -26,6 +26,8 @@ Route::controller(CompromisosController::class)->group(function () {
 
     Route::get('compromisos-reuniones', 'reuniones');
 
+    Route::get('compromisos-difusiones', 'difusiones');
+
 });
 
 Route::controller(ConvenioController::class)->group(function () {
