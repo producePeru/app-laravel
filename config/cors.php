@@ -31,6 +31,7 @@ return [
         'https://reporte.soportepnte.com',
         'https://soportepnte.com',
         'https://capacitaciones.soportepnte.com',
+        'https://cde.soportepnte.com',
     ],
 
     'allowed_origins_patterns' => [],
