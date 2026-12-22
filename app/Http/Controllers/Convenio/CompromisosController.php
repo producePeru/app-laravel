@@ -7,6 +7,7 @@ use App\Models\ActividadPnte;
 use App\Models\ConvenioPlanTrabajo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class CompromisosController extends Controller
@@ -411,6 +412,29 @@ class CompromisosController extends Controller
                 'to' => $difusiones->lastItem(),
                 'total' => $difusiones->total(),
             ],
+        ]);
+    }
+
+    // aqui debajo crea la funcion de eliminar
+    public function avanceDesvincular($id): JsonResponse
+    {
+        $plan = ConvenioPlanTrabajo::find($id);
+
+        if (! $plan) {
+            return response()->json([
+                'status' => 404,
+                'message' => 'Avance no encontrado.',
+            ], 404);
+        }
+
+        DB::transaction(function () use ($plan) {
+            $plan->evidencias()->delete();
+            $plan->delete();
+        });
+
+        return response()->json([
+            'status' => 200,
+            'message' => 'Avance desvinculado correctamente.',
         ]);
     }
 }

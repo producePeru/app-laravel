@@ -29,6 +29,8 @@ Route::controller(CompromisosController::class)->group(function () {
 
     Route::get('compromisos-difusiones', 'difusiones');
 
+    Route::delete('avance-desvincular/{id}', 'avanceDesvincular');
+
 });
 
 Route::controller(ConvenioRepositorioController::class)->group(function () {
