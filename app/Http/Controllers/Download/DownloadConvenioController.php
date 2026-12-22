@@ -28,6 +28,17 @@ class DownloadConvenioController extends Controller
      */
     public function exportReporte(Request $request, $id)
     {
+        $filtroPeriodo = $request->get('periodo', []);
+        if (! is_array($filtroPeriodo)) {
+            $filtroPeriodo = [];
+        }
+        $filtroCrudo = $request->get('filtro', 'todos');
+        $filtroRealizados = match (strtolower((string) (is_array($filtroCrudo) ? ($filtroCrudo['filtro'] ?? 'todos') : $filtroCrudo))) {
+            'si', 'sí', 's' => 'si',
+            'no', 'n' => 'no',
+            default => 'todos',
+        };
+
         $convenio = Convenio::with([
             'contactos',
             'compromisos.avances.medios',
@@ -90,16 +101,37 @@ class DownloadConvenioController extends Controller
         $sheet->setCellValue('C10', $tienePlan ? 'X' : '');
         $sheet->setCellValue('E10', $tienePlan ? '' : 'X');
 
+        $corteFiltro = null;
+        $rangoFiltro = null;
+
+        if (($filtroPeriodo['tipo'] ?? null) === 'corte' && isset($filtroPeriodo['corte'])) {
+            $corteFiltro = $filtroPeriodo['corte'];
+        } elseif (($filtroPeriodo['tipo'] ?? null) === 'rango') {
+            $rangoFiltro = [
+                'desde' => $filtroPeriodo['desde'] ?? null,
+                'hasta' => $filtroPeriodo['hasta'] ?? null,
+            ];
+        }
+
         $resumenCortes = ConvenioCortes::resumen($convenio);
-        $corteReporte = $resumenCortes['corte_actual']
-            ?? collect($resumenCortes['cortes'])->max('numero')
-            ?? 1;
+
+        if ($corteFiltro !== null) {
+            $corteSeleccionado = collect($resumenCortes['cortes'])->firstWhere('numero', $corteFiltro);
+            $rangoFiltro = [
+                'desde' => $filtroPeriodo['desde'] ?? $corteSeleccionado['desde'] ?? null,
+                'hasta' => $filtroPeriodo['hasta'] ?? $corteSeleccionado['hasta'] ?? null,
+            ];
+        }
+
+        $corteActual = $resumenCortes['corte_actual'] ?? null;
+        $desdeFiltro = $rangoFiltro['desde'] ? Carbon::parse($rangoFiltro['desde'])->startOfDay() : null;
+        $hastaFiltro = $rangoFiltro['hasta'] ? Carbon::parse($rangoFiltro['hasta'])->endOfDay() : null;
 
         foreach ($convenio->compromisos as $compromiso) {
             foreach ($compromiso->planesTrabajo as $plan) {
                 $fecha = $plan->fecha ?? collect($plan->actividad ? $plan->actividad->fechas : [])
                     ->filter(fn ($valor) => is_string($valor) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $valor))
-                    ->sort()->first() ?? $plan->created_at ? $plan->created_at->toDateString() : null;
+                    ->sort()->first() ?? $plan->created_at?->toDateString();
                 $corte = $fecha ? collect($resumenCortes['cortes'])->first(fn ($periodo) =>
                     (! $periodo['desde'] || $fecha >= $periodo['desde'])
                     && (! $periodo['hasta'] || $fecha <= $periodo['hasta'])) : null;
@@ -120,9 +152,10 @@ class DownloadConvenioController extends Controller
         $desplazamiento = 0;
 
         foreach ($secciones as $sec) {
+            $items = ($porTipo[$sec['tipo']] ?? collect())->sortBy('orden')->values();
+
             $headerRow = $sec['header'] + $desplazamiento;
             $primeraRow = $sec['primera'] + $desplazamiento;
-            $items = ($porTipo[$sec['tipo']] ?? collect())->sortBy('orden')->values();
 
             $sheet->setCellValue("A{$headerRow}", $sec['titulo']);
 
@@ -145,17 +178,52 @@ class DownloadConvenioController extends Controller
                 continue;
             }
 
+            $filaActual = $primeraRow;
             foreach ($items as $i => $item) {
-                $r = $primeraRow + $i;
                 $letra = chr(97 + ($item->orden > 0 ? $item->orden - 1 : $i) % 26).') ';
-                $avance = $item->avances->firstWhere('corte', $corteReporte);
 
-                $planesDelCorte = collect($item->planesTrabajo)
-                    ->filter(fn ($plan) => $plan->corte == $corteReporte);
+                $avance = null;
+                if ($corteFiltro !== null) {
+                    $avance = $item->avances->firstWhere('corte', $corteFiltro);
+                }
+                if (! $avance && $desdeFiltro && $hastaFiltro) {
+                    $avance = $item->avances->first(function ($a) use ($desdeFiltro, $hastaFiltro) {
+                        $aDesde = $a->desde ? Carbon::parse($a->desde)->startOfDay() : null;
+                        $aHasta = $a->hasta ? Carbon::parse($a->hasta)->endOfDay() : null;
+
+                        if ($aDesde && $aHasta) {
+                            return $aDesde->lessThanOrEqualTo($hastaFiltro)
+                                && $aHasta->greaterThanOrEqualTo($desdeFiltro);
+                        }
+
+                        return $a->fecha ? Carbon::parse($a->fecha)->between($desdeFiltro, $hastaFiltro) : false;
+                    });
+                }
+                if (! $avance && $corteFiltro === null && ! $desdeFiltro && $corteActual !== null) {
+                    $avance = $item->avances->firstWhere('corte', $corteActual);
+                }
+
+                if ($desdeFiltro && $hastaFiltro) {
+                    $planesDelCorte = collect($item->planesTrabajo)->filter(function ($plan) use ($desdeFiltro, $hastaFiltro) {
+                        $fechaStr = $plan->fecha_seguimiento;
+                        if (! $fechaStr) return false;
+                        return Carbon::parse($fechaStr)->between($desdeFiltro, $hastaFiltro);
+                    });
+                } elseif ($corteFiltro !== null) {
+                    $planesDelCorte = collect($item->planesTrabajo)->where('corte', $corteFiltro);
+                } else {
+                    $planesDelCorte = collect($item->planesTrabajo);
+                }
 
                 $realizado = $planesDelCorte->isNotEmpty()
                     ? 'SÍ'
-                    : (($avance && $corteReporte == 1) ? ($avance->realizado ?? ($item->realizado ?? '')) : '');
+                    : ($avance ? ($avance->realizado ?? ($item->realizado ?? '')) : '');
+
+                $esRealizado = $realizado === 'SÍ';
+
+                if ($filtroRealizados !== 'todos' && $filtroRealizados !== ($esRealizado ? 'si' : 'no')) {
+                    continue;
+                }
 
                 $actividad = $this->generarActividadTexto($planesDelCorte);
 
@@ -165,7 +233,7 @@ class DownloadConvenioController extends Controller
 
                 if ($planesDelCorte->isNotEmpty()) {
                     $medios = $planesDelCorte->flatMap(fn ($plan) => collect($plan->evidencias));
-                } elseif ($planesDelCorte->isEmpty() && $corteReporte == 1 && ! $avance) {
+                } else {
                     $medios = $medios->concat(
                         collect($item->medios)->filter(fn ($m) => is_null($m->avance_id))->values()
                     )->values();
@@ -173,12 +241,13 @@ class DownloadConvenioController extends Controller
 
                 $this->pintarFilaCompromiso(
                     $sheet,
-                    $r,
+                    $filaActual,
                     $letra.$item->compromiso,
                     $realizado,
                     $actividad,
                     $medios
                 );
+                $filaActual++;
             }
         }
 

@@ -346,17 +346,10 @@ class MujerProduceController extends Controller
             $evento->update($data);
 
             if ($evento->es_convenio) {
-                ConvenioPlanTrabajo::updateOrCreate(
-                    [
-                        'actividad_id' => $evento->id,
-                        'tipo_capacitacion' => 'ugse_mp',
-                    ],
-                    [
-                        'tipo' => 'capacitacion',
-                        'parte' => 'produce',
-                        'user_id' => Auth::id(),
-                    ]
-                );
+                ConvenioPlanTrabajo::firstOrCreate([
+                    'actividad_id' => $evento->id,
+                    'tipo_capacitacion' => 'ugse-mp',
+                ]);
             }
 
             return response()->json([

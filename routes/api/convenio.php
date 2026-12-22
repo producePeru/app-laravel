@@ -4,6 +4,7 @@ use App\Http\Controllers\Convenio\CompromisosController;
 use App\Http\Controllers\Convenio\ConvenioArchivoController;
 use App\Http\Controllers\Convenio\ConvenioController;
 use App\Http\Controllers\Convenio\ConvenioPlanTrabajoController;
+use App\Http\Controllers\Convenio\ConvenioRepositorioController;
 use App\Http\Controllers\Convenio\ConvenioSeguimientoController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,6 +28,20 @@ Route::controller(CompromisosController::class)->group(function () {
     Route::get('compromisos-reuniones', 'reuniones');
 
     Route::get('compromisos-difusiones', 'difusiones');
+
+});
+
+Route::controller(ConvenioRepositorioController::class)->group(function () {
+
+    Route::get('repositorio', 'index');
+
+    Route::post('repositorio', 'store');
+
+    Route::get('repositorio/{id}', 'download')->whereNumber('id');
+
+    Route::delete('repositorio/{id}', 'destroy')->whereNumber('id');
+
+    Route::put('repositorio/{id}/rename', 'rename')->whereNumber('id');
 
 });
 
