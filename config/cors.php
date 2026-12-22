@@ -25,14 +25,14 @@ return [
 
     'allowed_methods' => ['*'],
 
-    // 'allowed_origins' => ['*'],
+    'allowed_origins' => ['*'],
 
-    'allowed_origins' => [
-        'https://reporte.soportepnte.com',
-        'https://soportepnte.com',
-        'https://capacitaciones.soportepnte.com',
-        'https://cde.soportepnte.com',
-    ],
+    // 'allowed_origins' => [
+    //     'https://reporte.soportepnte.com',
+    //     'https://soportepnte.com',
+    //     'https://capacitaciones.soportepnte.com',
+    //     'https://cde.soportepnte.com',
+    // ],
 
     'allowed_origins_patterns' => [],
 
