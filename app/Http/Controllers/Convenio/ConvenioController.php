@@ -8,6 +8,9 @@ use App\Models\ConvenioAdenda;
 use App\Models\ConvenioCompromiso;
 use App\Models\ConvenioContacto;
 use App\Models\ConvenioGestion;
+use App\Services\ConvenioCortes;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -86,6 +89,265 @@ class ConvenioController extends Controller
                 'por_vencer' => (int) ($resumen['POR VENCER'] ?? 0),
                 'vencido' => (int) ($resumen['VENCIDO'] ?? 0),
                 'resuelto' => (int) ($resumen['RESUELTO'] ?? 0),
+            ],
+        ]);
+    }
+
+    public function datosInforme(Request $request): JsonResponse
+    {
+        $validados = $request->validate([
+            'desde' => 'nullable|date_format:Y-m-d',
+            'hasta' => 'nullable|date_format:Y-m-d',
+            'estado' => 'nullable|string',
+            'convenio_id' => 'nullable|integer',
+        ]);
+
+        $desde = ! empty($validados['desde']) ? Carbon::parse($validados['desde'])->startOfDay() : null;
+        $hasta = ! empty($validados['hasta']) ? Carbon::parse($validados['hasta'])->endOfDay() : null;
+
+        if ($desde && $hasta && $desde->greaterThan($hasta)) {
+            throw ValidationException::withMessages(['hasta' => 'La fecha Hasta debe ser igual o posterior a Desde.']);
+        }
+
+        $convenios = Convenio::with([
+            'contactos',
+            'adendas',
+            'gestion.responsableProduce',
+            'archivos',
+            'compromisos' => fn ($q) => $q->orderBy('tipo')->orderBy('orden')->orderBy('id'),
+            'compromisos.avances.medios',
+            'compromisos.medios',
+            'compromisos.planesTrabajo.evidencias',
+            'compromisos.planesTrabajo.actividad:id,tema,slug,fechas,tipo_actividad_id,nombre_actividad_id',
+            'compromisos.planesTrabajo.actividad.tipoActividad:id,name',
+            'compromisos.planesTrabajo.actividad.nombreActividad:id,name',
+        ])
+            ->when(! empty($validados['estado']), fn ($q) => $q->where('estado', $validados['estado']))
+            ->when(! empty($validados['convenio_id']), fn ($q) => $q->where('id', $validados['convenio_id']))
+            ->orderBy('institucion')
+            ->orderBy('id')
+            ->get();
+
+        $hoy = now()->startOfDay();
+        $resumenGeneral = [
+            'convenios' => $convenios->count(),
+            'compromisos_en_periodo' => 0,
+            'realizados_en_periodo' => 0,
+            'planes_por_tipo' => ['capacitacion' => 0, 'reunion' => 0, 'difusion' => 0],
+            'evidencias_en_periodo' => 0,
+            'estados' => [],
+        ];
+
+        $salida = $convenios->map(function (Convenio $c) use ($desde, $hasta, $hoy, &$resumenGeneral) {
+            $resumenCortes = ConvenioCortes::resumen($c);
+            $venc = $c->vencimiento ? Carbon::parse($c->vencimiento)->startOfDay() : null;
+            $resp = $c->gestion?->responsableProduce;
+
+            $cortesEnRango = collect($resumenCortes['cortes'])->filter(function ($corte) use ($desde, $hasta) {
+                if (! $desde || ! $hasta) {
+                    return true;
+                }
+                $cd = $corte['desde'] ? Carbon::parse($corte['desde'])->startOfDay() : null;
+                $ch = $corte['hasta'] ? Carbon::parse($corte['hasta'])->endOfDay() : null;
+
+                return ($cd && $ch) ? ($cd->lte($hasta) && $ch->gte($desde)) : true;
+            })->pluck('numero')->all();
+
+            $compromisosSalida = [];
+            $planesTotales = ['capacitacion' => 0, 'reunion' => 0, 'difusion' => 0];
+            $evidenciasTotales = 0;
+            $realizados = 0;
+            $compromisosEnPeriodo = 0;
+
+            foreach ($c->compromisos as $comp) {
+                $planesModelos = $comp->planesTrabajo->map(function ($plan) {
+                    $fecha = $plan->fecha ?? collect($plan->actividad ? $plan->actividad->fechas : [])
+                        ->filter(fn ($valor) => is_string($valor) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $valor))
+                        ->sort()->first() ?? $plan->created_at?->toDateString();
+                    $plan->setAttribute('fecha_seguimiento', $fecha);
+
+                    return $plan;
+                });
+
+                $planesEnRango = $planesModelos->filter(function ($plan) use ($desde, $hasta) {
+                    $fecha = $plan->fecha_seguimiento;
+                    if (! $fecha) {
+                        return false;
+                    }
+                    if (! $desde || ! $hasta) {
+                        return true;
+                    }
+
+                    return Carbon::parse($fecha)->startOfDay()->between($desde, $hasta);
+                })->values();
+
+                $avancesEnRango = $comp->avances->filter(function ($avance) use ($desde, $hasta, $cortesEnRango) {
+                    if (! $desde || ! $hasta) {
+                        return true;
+                    }
+                    $ad = $avance->desde ? Carbon::parse($avance->desde)->startOfDay() : null;
+                    $ah = $avance->hasta ? Carbon::parse($avance->hasta)->endOfDay() : null;
+                    if ($ad && $ah) {
+                        return $ad->lte($hasta) && $ah->gte($desde);
+                    }
+
+                    return in_array($avance->corte, $cortesEnRango, true);
+                })->values();
+
+                $avancePrincipal = $avancesEnRango->last();
+                $realizado = $planesEnRango->isNotEmpty()
+                    ? 'SI'
+                    : ($avancePrincipal?->realizado ?? $comp->realizado ?? '');
+                $actividadTexto = $avancePrincipal?->actividad ?? $comp->actividad ?? '';
+
+                if ($desde && $hasta && $planesEnRango->isEmpty() && $avancesEnRango->isEmpty()
+                    && trim((string) $actividadTexto) === '') {
+                    continue;
+                }
+
+                $medios = $planesEnRango->isNotEmpty()
+                    ? $planesEnRango->flatMap(fn ($plan) => $plan->evidencias)
+                    : $avancesEnRango->flatMap(fn ($avance) => $avance->medios)
+                        ->concat($comp->medios->filter(fn ($m) => is_null($m->avance_id)))
+                        ->unique('id')
+                        ->values();
+
+                $evidenciasSalida = $medios->map(fn ($m) => [
+                    'nombre_original' => $m->nombre_original,
+                    'tamano' => $m->tamano,
+                    'fecha' => $m->created_at?->format('d/m/Y'),
+                ])->values()->all();
+
+                $planesSalida = $planesEnRango->map(fn ($plan) => [
+                    'tipo' => $plan->tipo,
+                    'fecha' => $plan->fecha_seguimiento,
+                    'hora' => $plan->hora ? substr((string) $plan->hora, 0, 5) : null,
+                    'tema' => $plan->tipo === 'capacitacion'
+                        ? ($plan->actividad?->tema ?: $plan->tipo_capacitacion)
+                        : ($plan->tema ?: $plan->descripcion),
+                    'tema_actividad' => $plan->actividad?->tema,
+                    'tipo_actividad' => $plan->actividad?->tipoActividad?->name,
+                    'nombre_actividad' => $plan->actividad?->nombreActividad?->name,
+                    'pautas' => $plan->pautas,
+                    'modalidad' => $plan->modalidad,
+                    'direccion' => $plan->direccion,
+                    'medio' => $plan->medio,
+                    'enlace' => $plan->enlace,
+                    'descripcion' => $plan->descripcion,
+                    'evidencias' => $plan->evidencias->map(fn ($e) => [
+                        'nombre_original' => $e->nombre_original,
+                        'tamano' => $e->tamano,
+                        'fecha' => $e->created_at?->format('d/m/Y'),
+                    ])->values()->all(),
+                ])->values()->all();
+
+                $compromisosEnPeriodo++;
+                if ($realizado === 'SI') {
+                    $realizados++;
+                }
+                foreach ($planesSalida as $planSalida) {
+                    if (isset($planesTotales[$planSalida['tipo']])) {
+                        $planesTotales[$planSalida['tipo']]++;
+                    }
+                    $evidenciasTotales += count($planSalida['evidencias']);
+                }
+                if ($planesEnRango->isEmpty()) {
+                    $evidenciasTotales += count($evidenciasSalida);
+                }
+
+                $compromisosSalida[] = [
+                    'id' => $comp->id,
+                    'tipo' => $comp->tipo,
+                    'orden' => $comp->orden,
+                    'compromiso' => $comp->compromiso,
+                    'realizado' => $realizado,
+                    'actividad' => $actividadTexto,
+                    'avances_en_periodo' => $avancesEnRango->map(fn ($a) => [
+                        'corte' => $a->corte,
+                        'desde' => $a->desde,
+                        'hasta' => $a->hasta,
+                        'realizado' => $a->realizado,
+                        'actividad' => $a->actividad,
+                    ])->values()->all(),
+                    'planes_en_periodo' => $planesSalida,
+                    'evidencias' => $evidenciasSalida,
+                ];
+            }
+
+            $resumenGeneral['compromisos_en_periodo'] += $compromisosEnPeriodo;
+            $resumenGeneral['realizados_en_periodo'] += $realizados;
+            foreach ($planesTotales as $tipo => $cantidad) {
+                $resumenGeneral['planes_por_tipo'][$tipo] += $cantidad;
+            }
+            $resumenGeneral['evidencias_en_periodo'] += $evidenciasTotales;
+            $estado = $c->estado ?: 'SIN ESTADO';
+            $resumenGeneral['estados'][$estado] = ($resumenGeneral['estados'][$estado] ?? 0) + 1;
+
+            return [
+                'id' => $c->id,
+                'institucion' => $c->institucion,
+                'nombre_convenio' => $c->nombre_convenio,
+                'objeto' => $c->objeto,
+                'fecha_emision' => $c->fecha_emision?->format('Y-m-d'),
+                'inicio_vigencia' => $c->inicio_vigencia?->format('Y-m-d'),
+                'vencimiento' => $c->vencimiento?->format('Y-m-d'),
+                'fin_efectivo' => $resumenCortes['fin_efectivo'],
+                'tipo_renovacion' => $c->tipo_renovacion,
+                'plazo_renovacion_anios' => $c->plazo_renovacion_anios,
+                'estado' => $c->estado,
+                'dias_restantes' => $venc ? $hoy->diffInDays($venc, false) : null,
+                'responsable_produce_nombre' => $resp
+                    ? trim("{$resp->lastname} {$resp->middlename} {$resp->name}")
+                    : null,
+                'contactos' => $c->contactos->map(fn ($ct) => [
+                    'tipo' => $ct->tipo,
+                    'nombre' => $ct->nombre,
+                    'correo' => $ct->correo,
+                    'celular' => $ct->celular,
+                ])->values()->all(),
+                'adendas' => $c->adendas->map(fn ($a) => [
+                    'numero' => $a->numero,
+                    'anios' => $a->anios,
+                    'desde' => $a->desde ? Carbon::parse($a->desde)->format('Y-m-d') : null,
+                    'hasta' => $a->hasta ? Carbon::parse($a->hasta)->format('Y-m-d') : null,
+                ])->values()->all(),
+                'gestion' => $c->gestion ? [
+                    'meta' => $c->gestion->meta,
+                    'financiamiento' => $c->gestion->financiamiento,
+                    'plan_actividades' => $c->gestion->plan_actividades,
+                    'plan_validado' => $c->gestion->plan_validado,
+                    'plazo_reportes' => $c->gestion->plazo_reportes,
+                    'para_resolucion' => $c->gestion->para_resolucion,
+                    'avances' => $c->gestion->avances,
+                    'observaciones' => $c->gestion->observaciones,
+                ] : null,
+                'cortes' => $resumenCortes['cortes'],
+                'corte_actual' => $resumenCortes['corte_actual'],
+                'bloqueado' => $resumenCortes['bloqueado'],
+                'archivos_count' => $c->archivos->count(),
+                'total_compromisos' => $c->compromisos->count(),
+                'compromisos_en_periodo' => $compromisosEnPeriodo,
+                'realizados_en_periodo' => $realizados,
+                'avance_pct_periodo' => $compromisosEnPeriodo > 0
+                    ? (int) round($realizados * 100 / $compromisosEnPeriodo)
+                    : 0,
+                'planes_por_tipo' => $planesTotales,
+                'evidencias_en_periodo' => $evidenciasTotales,
+                'tiene_actividad_en_periodo' => $compromisosEnPeriodo > 0,
+                'compromisos' => $compromisosSalida,
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'status' => 200,
+            'data' => [
+                'periodo' => [
+                    'desde' => $desde?->format('Y-m-d'),
+                    'hasta' => $hasta?->format('Y-m-d'),
+                ],
+                'generado_en' => now()->toIso8601String(),
+                'resumen_general' => $resumenGeneral,
+                'convenios' => $salida,
             ],
         ]);
     }

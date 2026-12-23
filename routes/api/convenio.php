@@ -53,6 +53,8 @@ Route::controller(ConvenioController::class)->group(function () {
 
     Route::get('', 'index');
 
+    Route::get('informe/datos', 'datosInforme');
+
     Route::get('{id}', 'show');
 
     Route::put('{id}', 'update');
